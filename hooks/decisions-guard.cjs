@@ -201,9 +201,18 @@ function main() {
     if (changed.some(f => norm(path.resolve(root, f)) === djNorm)) return; // journal touched — ok
     const decisions = activeDecisions(dj);
     // Paths from git status --porcelain are already repo-relative — match with the anchored rule.
-    const hit = changed.find(f => decisions.some(d => matchAreaRel(f, d.areas)));
-    if (!hit) return;
-    const reason = `A file under an active decision changed (${hit}), but the decision journal ` +
+    const hits = changed.filter(f => decisions.some(d => matchAreaRel(f, d.areas)));
+    if (!hits.length) return;
+    // The journal may be git-ignored (personal notes kept out of commits), then it never
+    // shows in git status and would always read as untouched. Count it as touched when its
+    // mtime is not older than the newest guarded change: each area edit must be followed by
+    // a journal update, and one change nags once instead of on every turn.
+    const journalMtime = fs.statSync(dj).mtimeMs;
+    const newestChangeMtime = Math.max(...hits.map(f => {
+      try { return fs.statSync(path.resolve(root, f)).mtimeMs; } catch (e) { return 0; }
+    }));
+    if (newestChangeMtime > 0 && journalMtime >= newestChangeMtime) return;
+    const reason = `A file under an active decision changed (${hits[0]}), but the decision journal ` +
       `was not updated. If a decision was made, changed or revoked — add a journal entry ` +
       `(a new one, or one that supersedes the old entry and links back to it). If no decision ` +
       `changed — say so explicitly in one sentence and finish.`;
